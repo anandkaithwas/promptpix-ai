@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -176,19 +178,25 @@ fun AuraStudioApp() {
  var selectedCategory by remember { mutableStateOf("All") }
  var selectedStyleIds = remember { mutableStateListOf<String>() }
  var catalogueSearch by remember { mutableStateOf("") }
- var photoUri by remember { mutableStateOf<Uri?>(null) }
+ // Saveable so a photo survives rotation, or Android closing the app while the camera is open.
+ var photoUri by rememberSaveable { mutableStateOf<Uri?>(null) }
  var cameraBitmap by remember { mutableStateOf<Bitmap?>(null) }
- var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+ var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
  var showPhotoPreview by remember { mutableStateOf(false) }
+ var tab by rememberSaveable { mutableStateOf(AppTab.DISCOVER) }
+ var savedStyleIds by remember { mutableStateOf(SavedStyles.load(context)) }
+ val discoverScroll = rememberScrollState()
  // Prefer Android Photo Picker (no broad media permission); the contract supplies
  // a compatible fallback on older devices, including API 26–32.
  val gallery = rememberLauncherForActivityResult(
   ActivityResultContracts.PickVisualMedia()
  ) { uri ->
-  photoUri = uri
-  cameraBitmap = null
-  generatedImageUri = null
-  editStatus = if (uri != null) "Photo selected. Your original remains unchanged." else "No photo selected."
+  if (uri != null) {
+   photoUri = uri
+   cameraBitmap = null
+   generatedImageUri = null
+   editStatus = "Photo selected. Your original remains unchanged."
+  } else if (photoUri == null) editStatus = "No photo selected."
  }
  val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
   val capturedUri = pendingCameraUri
@@ -210,18 +218,44 @@ fun AuraStudioApp() {
  val selectedEffect = selectedStyles.firstOrNull() ?: effects.first()
  val contextSuggestions = remember(subjectDescription, effects) { V1ContextSuggestionService(UnconfiguredOfflineImageLabeler()).suggestFromUserDescription(subjectDescription, effects) }
  val hardwarePlan = remember { V1HardwareSetup.plan(V1DeviceManager.inspect(context)) }
+ val toggleSelected: (Effect) -> Unit = { effect ->
+  try {
+   val active = effect.id in selectedStyleIds
+   val updated = MultiStyleSelection.toggle(selectedStyleIds.toList(), effect.id, effects)
+   selectedStyleIds.clear(); selectedStyleIds.addAll(updated)
+   editStatus = if(active) effect.title + " removed from your edit." else effect.title + " added. " + updated.size + " of " + MultiStyleSelection.MAX_STYLES + " styles selected."
+  } catch (error: IllegalArgumentException) {
+   editStatus = error.message ?: "This style cannot be selected."
+  }
+ }
+ val toggleSaved: (Effect) -> Unit = { effect ->
+  savedStyleIds = SavedStyles.toggle(savedStyleIds, effect.id)
+  SavedStyles.store(context, savedStyleIds)
+ }
+ BackHandler(enabled = tab != AppTab.DISCOVER) { tab = AppTab.DISCOVER }
  MaterialTheme(colorScheme = darkColorScheme(
   primary = Color(0xFFC7A8FF), secondary = Color(0xFFFFB77D),
   background = ink, surface = Color(0xFF241F32), onSurface = Color(0xFFF7F1FF)
  )) {
   Scaffold(containerColor = ink, bottomBar = {
    NavigationBar(containerColor = Color(0xFF211B2D)) {
-    NavigationBarItem(selected=true,onClick={},icon={Icon(Icons.Rounded.AutoAwesome,null)},label={Text("Discover")})
-    NavigationBarItem(selected=false,onClick={},icon={Icon(Icons.Rounded.FavoriteBorder,null)},label={Text("Saved")})
-    NavigationBarItem(selected=false,onClick={},icon={Icon(Icons.Rounded.Collections,null)},label={Text("My edits")})
+    NavigationBarItem(selected=tab==AppTab.DISCOVER,onClick={tab=AppTab.DISCOVER},icon={Icon(Icons.Rounded.AutoAwesome,null)},label={Text("Discover")})
+    NavigationBarItem(selected=tab==AppTab.SAVED,onClick={tab=AppTab.SAVED},icon={Icon(Icons.Rounded.FavoriteBorder,null)},label={Text("Saved")})
+    NavigationBarItem(selected=tab==AppTab.MY_EDITS,onClick={tab=AppTab.MY_EDITS},icon={Icon(Icons.Rounded.Collections,null)},label={Text("My edits")})
    }
   }) { padding ->
-   Column(Modifier.fillMaxSize().padding(padding).padding(horizontal=18.dp).verticalScroll(rememberScrollState())) {
+   when (tab) {
+    AppTab.SAVED -> SavedStylesScreen(effects, selectedStyleIds, savedStyleIds, editStatus, toggleSelected, toggleSaved, { tab = AppTab.DISCOVER }, Modifier.padding(padding))
+    AppTab.MY_EDITS -> MyEditsScreen({ tab = AppTab.DISCOVER }, Modifier.padding(padding))
+    AppTab.SETTINGS -> SettingsScreen(Modifier.padding(padding)) {
+     DeviceReadinessCard(context, photoUri, cameraBitmap)
+     Column(Modifier.padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      HardwareSetupCard(hardwarePlan)
+      ModelDownloadReadinessCard()
+      V1FeatureStatusPanel()
+     }
+    }
+    AppTab.DISCOVER -> Column(Modifier.fillMaxSize().padding(padding).padding(horizontal=18.dp).verticalScroll(discoverScroll)) {
     Row(Modifier.fillMaxWidth().padding(top=14.dp,bottom=18.dp), verticalAlignment=Alignment.CenterVertically) {
      Box(Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Color(0xFF9D73FF),Color(0xFFFF9D83)))), contentAlignment=Alignment.Center) {
       Icon(Icons.Rounded.Camera, null, tint=Color.White, modifier=Modifier.size(27.dp))
@@ -229,7 +263,7 @@ fun AuraStudioApp() {
      Spacer(Modifier.width(11.dp))
      Column { Text("AURA STUDIO",fontSize=18.sp,fontWeight=FontWeight.Black,letterSpacing=1.4.sp); Text("AI PHOTO CREATION",fontSize=9.sp,color=Color(0xFFB9A9D1),letterSpacing=2.sp) }
      Spacer(Modifier.weight(1f))
-     IconButton(onClick={}) { Icon(Icons.Rounded.Tune,null,tint=Color(0xFFCBB7F7)) }
+     IconButton(onClick={tab=AppTab.SETTINGS}) { Icon(Icons.Rounded.Tune,"Settings and device",tint=Color(0xFFCBB7F7)) }
     }
     Text("Make every photo",fontSize=29.sp,fontWeight=FontWeight.Bold,color=Color.White)
     Text("extraordinary.",fontSize=29.sp,fontWeight=FontWeight.Bold,color=Color(0xFFC5A5FF))
@@ -409,9 +443,6 @@ fun AuraStudioApp() {
      OutlinedButton(onClick={ val uri=photoUri; if(uri!=null) generationScope.launch { try { originalCompareBitmap=V1ImageInput.decodeForInference(context,uri,1024) } catch(e:Exception) { editStatus=e.message ?: "Could not load original for comparison." } } },modifier=Modifier.fillMaxWidth()) { Text("Compare original and result") }
      if(originalCompareBitmap!=null && generatedBitmap!=null) BeforeAfterCompare(originalCompareBitmap!!,generatedBitmap!!)
     }
-    DeviceReadinessCard(context, photoUri, cameraBitmap)
-    HardwareSetupCard(hardwarePlan)
-    ModelDownloadReadinessCard()
     Text("PHOTO CONTEXT & STYLE SUGGESTIONS", fontSize=11.sp, color=Color(0xFFC7A8FF), fontWeight=FontWeight.Bold, modifier=Modifier.padding(top=12.dp))
     OutlinedTextField(value=subjectDescription, onValueChange={ subjectDescription=it.take(160) }, modifier=Modifier.fillMaxWidth(), label={ Text("What is in your photo? (optional)") }, placeholder={ Text("e.g. portrait, dog, landscape, product") }, singleLine=true, shape=RoundedCornerShape(14.dp))
     if (contextSuggestions.recommendations.isNotEmpty()) {
@@ -440,7 +471,6 @@ fun AuraStudioApp() {
       editStatus = "Style roulette selected ${picks.size} compatible styles."
      }
     )
-    V1FeatureStatusPanel()
 
     Row(verticalAlignment=Alignment.CenterVertically) {
      Text("Explore effects",fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -465,30 +495,7 @@ fun AuraStudioApp() {
      }
     }
     Text("Tap any style to add it to your edit. Select more than one.",fontSize=11.sp,color=Color(0xFFB9B0C7),modifier=Modifier.padding(bottom=9.dp))
-    shown.chunked(2).forEach { rowEffects ->
-     Row(Modifier.fillMaxWidth().padding(bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-      rowEffects.forEach { effect ->
-       val active = effect.id in selectedStyleIds
-       Column(Modifier.weight(1f).clip(RoundedCornerShape(17.dp)).background(if(active) Color(0xFF493563) else Color(0xFF272132)).clickable {
-        try {
-         val updated = MultiStyleSelection.toggle(selectedStyleIds.toList(), effect.id, effects)
-         selectedStyleIds.clear(); selectedStyleIds.addAll(updated)
-         editStatus = if(active) effect.title + " removed from your edit." else effect.title + " added. " + updated.size + " of " + MultiStyleSelection.MAX_STYLES + " styles selected."
-        } catch (error: IllegalArgumentException) {
-         editStatus = error.message ?: "This style cannot be selected."
-        }
-       }.padding(10.dp)) {
-        Box(Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(effect.colors))) {
-         Icon(effect.icon,null,tint=Color.White,modifier=Modifier.align(Alignment.Center).size(34.dp))
-         if(active) Icon(Icons.Rounded.CheckCircle,null,tint=Color.White,modifier=Modifier.align(Alignment.TopEnd).padding(5.dp))
-        }
-        Text(effect.title,Modifier.padding(top=7.dp),fontWeight=FontWeight.SemiBold,fontSize=12.sp,maxLines=2)
-        Text(effect.category,Modifier.padding(top=2.dp),fontSize=10.sp,color=Color(0xFFB9A9D1),maxLines=1)
-       }
-      }
-      if(rowEffects.size==1) Spacer(Modifier.weight(1f))
-     }
-    }
+    StyleGrid(shown, selectedStyleIds, savedStyleIds, toggleSelected, toggleSaved)
     Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
      OutlinedButton(
       onClick={
@@ -516,6 +523,7 @@ fun AuraStudioApp() {
      Text("© 2026 Anand Kaithwas. All rights reserved.", fontSize = 9.sp, color = Color(0xFF8F879A), modifier = Modifier.padding(top = 4.dp))
     }
 
+    }
    }
   }
  }

@@ -8,10 +8,10 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class StyleCatalogueValidatorTest {
-    private fun style(id: String, title: String) = Effect(
+    private fun style(id: String, title: String, category: String = "Photography") = Effect(
         id = id,
         title = title,
-        category = "Photography",
+        category = category,
         icon = Icons.Rounded.AutoAwesome,
         colors = listOf(Color.Black, Color.White),
         sample = "PHOTOGRAPHY",
@@ -20,7 +20,7 @@ class StyleCatalogueValidatorTest {
     )
 
     @Test fun acceptsCompleteUnique275StyleCatalogue() {
-        val styles = (1..275).map { style("style_$it", "Style $it") }
+        val styles = (1..275).map { style("style_$it", "Style $it", if (it % 2 == 0) "Photography" else "Lighting") }
         assertEquals(275, StyleCatalogueValidator.validate(styles).size)
     }
 

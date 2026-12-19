@@ -1,5 +1,7 @@
 package com.promptpix.ai
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,7 +26,7 @@ class CustomInstructionPolicyTest {
 
     @Test fun interpreterCombinesCustomTextAndSelectedStyles() {
         val style = Effect("cinema", "Cinematic", "Photography",
-            androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
+            Icons.Rounded.AutoAwesome,
             listOf(androidx.compose.ui.graphics.Color.Black, androidx.compose.ui.graphics.Color.White),
             "PHOTO", "/cinema", "Use cinematic lighting and film colour.")
         val prompt = V1PromptInterpreter.interpret("  Keep my face unchanged  ", listOf(style))

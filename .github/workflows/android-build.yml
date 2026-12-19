@@ -1,10 +1,8 @@
-name: Build Aura Studio APK
+name: Build Aura Studio APK with MNN
 
+# Manual only: android.yml already builds and tests every push, and the app
+# does not load the MNN library yet.
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:
@@ -21,7 +19,10 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: 'gradle'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
 
       - name: Setup Android SDK & NDK
         uses: android-actions/setup-android@v3
@@ -37,10 +38,9 @@ jobs:
 
       - name: Build Alibaba MNN for Android (arm64-v8a)
         if: steps.cache-mnn.outputs.cache-hit != 'true'
-        env:
-          ANDROID_NDK: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973
         run: |
-          git clone --depth 1 --branch 2.9.6 https://github.com /tmp/MNN
+          export ANDROID_NDK="$ANDROID_HOME/ndk/27.0.12077973"
+          git clone --depth 1 --branch 2.9.6 https://github.com/alibaba/MNN.git /tmp/MNN
           mkdir -p /tmp/MNN/build_android
           cd /tmp/MNN/build_android
 
@@ -50,6 +50,7 @@ jobs:
             -DANDROID_ABI="arm64-v8a" \
             -DANDROID_STL=c++_static \
             -DANDROID_PLATFORM=android-26 \
+            -DMNN_BUILD_FOR_ANDROID_COMMAND=true \
             -DMNN_BUILD_SHARED_LIBS=ON \
             -DMNN_OPENCL=ON \
             -DMNN_VULKAN=OFF \
@@ -66,11 +67,8 @@ jobs:
           cp -r /tmp/MNN/include/MNN "${{ github.workspace }}/app/src/main/cpp/mnn/include/"
           cp /tmp/MNN/build_android/libMNN.so "${{ github.workspace }}/app/src/main/cpp/mnn/libs/arm64-v8a/"
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload Aura Studio Debug APK
         uses: actions/upload-artifact@v4
