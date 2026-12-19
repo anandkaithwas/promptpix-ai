@@ -1,7 +1,7 @@
-# Aura Studio Features 24–33
+# Aurix.Photos Features 24–33
 
 ## 24 Save Generated Image
-- Save action writes the genuine returned Bitmap to Pictures/Aura Studio using MediaStore.
+- Save action writes the genuine returned Bitmap to Pictures/Aurix.Photos using MediaStore.
 - Android 10+ uses scoped storage and pending-write finalization. Android 8–9 requests legacy WRITE_EXTERNAL_STORAGE permission at the point of use.
 - Failed writes remove the incomplete MediaStore entry.
 

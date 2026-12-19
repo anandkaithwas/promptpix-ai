@@ -1,4 +1,4 @@
-# Aura Studio — Product Specification
+# Aurix.Photos — Product Specification
 
 ## Minimum supported hardware and OS
 - Minimum Android version: Android 8.0 Oreo (API 26).
@@ -8,7 +8,7 @@
 - 3 GB total RAM does not guarantee diffusion inference; memory available to the app, GPU support, model quantization and working resolution determine feasibility.
 
 ## Product promise
-Aura Studio is a free Android AI image-to-image editor. Users select a photo, choose one or more of 275+ visual transformation styles, enter optional natural-language instructions, and tap Generate. The app must transform the user's actual photo. It is not a beauty-camera app or static filter gallery.
+Aurix.Photos is a free Android AI image-to-image editor. Users select a photo, choose one or more of 275+ visual transformation styles, enter optional natural-language instructions, and tap Generate. The app must transform the user's actual photo. It is not a beauty-camera app or static filter gallery.
 
 ## Main user flow
 1. Choose a photo from gallery or camera.

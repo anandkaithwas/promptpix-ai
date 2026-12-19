@@ -1,4 +1,4 @@
-# Aura Studio — Features 8 and 9
+# Aurix.Photos — Features 8 and 9
 
 ## Feature 8: Custom Instructions
 

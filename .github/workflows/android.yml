@@ -25,5 +25,5 @@ jobs:
         run: gradle --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: aura-studio-debug-apk
+          name: aurix-photos-debug-apk
           path: app/build/outputs/apk/debug/*.apk

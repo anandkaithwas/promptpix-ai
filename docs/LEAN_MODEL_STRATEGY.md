@@ -2,7 +2,7 @@
 
 ## Product decision
 
-Aura Studio uses a small, on-demand model-pack strategy rather than bundling a large generative model in the APK.
+Aurix.Photos uses a small, on-demand model-pack strategy rather than bundling a large generative model in the APK.
 
 - No model weights are bundled in the base APK.
 - No model downloads happen at first launch or in the background.

@@ -1,4 +1,4 @@
-# Aura Studio Features 10–15 Implementation
+# Aurix.Photos Features 10–15 Implementation
 
 ## 10. AI Prompt Interpreter
 - Added intent classification for portrait, landscape, product, style-transfer, lighting, background and general edits.

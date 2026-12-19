@@ -17,7 +17,7 @@ The Sana model directory needs the diffusion graph components:
 
 It also needs a complete `llm/` prompt-conditioning model package. Upstream Sana Android code constructs `SanaLlm` from that directory before it runs diffusion. The exact set of LLM files and tokenizer assets must come from the selected upstream model export/package manifest; do not assume that an arbitrary non-empty file is sufficient.
 
-## Implemented in Aura Studio
+## Implemented in Aurix.Photos
 
 `SanaModelPackageValidator` performs a fail-closed structural readiness check for the core Sana files, image encoder and LLM directory. Unit tests cover a missing package, a missing image encoder, and the distinction between structural presence and validated weights.
 
@@ -27,7 +27,7 @@ This is intentionally only a structural gate. A directory containing arbitrary n
 
 1. Select a specific Sana checkpoint and verify its model licence and redistribution/download terms.
 2. Obtain the exact upstream export manifest, file names, sizes and SHA-256 hashes. No download URL is enabled until these are pinned.
-3. Build MNN Diffusion plus an Aura JNI bridge for `SanaSession`. Package all required native shared libraries for `arm64-v8a` and handle 16 KB page-size requirements.
+3. Build MNN Diffusion plus an Aurix.Photos JNI bridge for `SanaSession`. Package all required native shared libraries for `arm64-v8a` and handle 16 KB page-size requirements.
 4. Add a Kotlin runtime adapter implementing `LocalImageGenerationEngine`, passing the source photo path, output path, prompt, seed, dimensions and progress callbacks to JNI.
 5. Serialize inference, run on `Dispatchers.IO`, support cancellation safely, release native sessions on every exit path, and map output back to a bitmap.
 6. Add fixed-input dry-run and real img2img tests on the target phone. Benchmark memory, latency, thermal behaviour and output integrity.

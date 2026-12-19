@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout Aura Studio
+      - name: Checkout Aurix.Photos
         uses: actions/checkout@v4
 
       - name: Install Android NDK and CMake
@@ -56,7 +56,7 @@ jobs:
           {
             echo "MNN source: alibaba/MNN master at build time"
             echo "ABI: arm64-v8a"
-            echo "Android native API floor: 21 (Android 5.0); Aura Studio app floor remains API 26"
+            echo "Android native API floor: 21 (Android 5.0); Aurix.Photos app floor remains API 26"
             echo "Diffusion: enabled"
             echo "Low-memory mode: enabled"
             echo "OpenCL: enabled; runtime must fall back to CPU if unavailable"
@@ -66,7 +66,7 @@ jobs:
       - name: Upload MNN runtime artifact
         uses: actions/upload-artifact@v4
         with:
-          name: aura-mnn-arm64-runtime
+          name: aurix-mnn-arm64-runtime
           path: engine-artifact/*
           if-no-files-found: error
           retention-days: 14

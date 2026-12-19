@@ -1,4 +1,4 @@
-# Aura Studio — High-Feasibility Feature Rollout
+# Aurix.Photos — High-Feasibility Feature Rollout
 
 This document records the approved scope for the next product increment. Existing app behavior, the 275+ style catalogue, Android API 26 minimum, privacy commitments and direct Generate flow must be preserved.
 

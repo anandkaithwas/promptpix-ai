@@ -16,7 +16,7 @@ object V1MediaActions {
     fun saveGeneratedImage(
         context: Context,
         bitmap: Bitmap,
-        displayName: String = "AuraStudio_${System.currentTimeMillis()}.jpg"
+        displayName: String = "AurixPhotos_${System.currentTimeMillis()}.jpg"
     ): Uri {
         require(!bitmap.isRecycled) { "Cannot save a recycled bitmap." }
         val resolver = context.contentResolver
@@ -26,7 +26,7 @@ object V1MediaActions {
         }
 
         val collection = if (Build.VERSION.SDK_INT >= 29) {
-            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Aura Studio")
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Aurix.Photos")
             values.put(MediaStore.Images.Media.IS_PENDING, 1)
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         } else {
@@ -37,10 +37,10 @@ object V1MediaActions {
             }
             val directory = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "Aura Studio"
+                "Aurix.Photos"
             )
             if (!directory.exists() && !directory.mkdirs()) {
-                error("Could not create Aura Studio gallery folder.")
+                error("Could not create Aurix.Photos gallery folder.")
             }
             val destination = File(directory, displayName)
             values.put(MediaStore.Images.Media.DATA, destination.absolutePath)
@@ -73,7 +73,7 @@ object V1MediaActions {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/*"
             putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = android.content.ClipData.newUri(context.contentResolver, "Aura Studio image", uri)
+            clipData = android.content.ClipData.newUri(context.contentResolver, "Aurix.Photos image", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(send, "Share your image"))

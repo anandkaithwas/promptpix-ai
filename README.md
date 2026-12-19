@@ -1,6 +1,6 @@
-# Aura Studio
+# Aurix.Photos
 
-Aura Studio is a free Android AI image-to-image editor. It is not a beauty-camera app or a static filter gallery.
+Aurix.Photos is a free Android AI image-to-image editor. It is not a beauty-camera app or a static filter gallery.
 
 ## Minimum app compatibility
 - Android 8.0 Oreo (API 26) or newer.
@@ -73,12 +73,12 @@ They are roadmap commitments, not implemented features. Their controls must not 
 5. Integrate it behind the single Generate action.
 6. Add actual progress, result comparison, save and share.
 
-Do not claim that Aura Studio generates images until an actual model returns a transformed image.
+Do not claim that Aurix.Photos generates images until an actual model returns a transformed image.
 
 ## Ownership and project protection
 
-**Anand Kaithwas** — Founder, Aura Studio, Aurix.Studio, UPSSSC Maths Pathshala. Based in Prayagraj, Uttar Pradesh, India.
+**Anand Kaithwas** — Founder, Aurix.Photos, Aurix.Studio, UPSSSC Maths Pathshala. Based in Prayagraj, Uttar Pradesh, India.
 
-Copyright © 2026 Anand Kaithwas. All rights reserved. This repository and the original Aura Studio code and materials are proprietary; no reuse or redistribution permission is granted by default. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party dependencies and assets remain governed by their own licences.
+Copyright © 2026 Anand Kaithwas. All rights reserved. This repository and the original Aurix.Photos code and materials are proprietary; no reuse or redistribution permission is granted by default. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party dependencies and assets remain governed by their own licences.
 
 Release builds enable R8 code shrinking, optimisation and obfuscation. This raises the cost of casual reverse engineering but cannot make an APK impossible to inspect or copy. Keep the source repository private and do not embed secrets in the client.

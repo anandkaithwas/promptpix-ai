@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -147,11 +148,11 @@ private fun interpretRequestLocally(text: String): EditPlan {
 }
 
 class MainActivity : ComponentActivity() {
- override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { AuraStudioApp() } }
+ override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { AurixPhotosApp() } }
 }
 
 @Composable
-fun AuraStudioApp() {
+fun AurixPhotosApp() {
  val context = LocalContext.current
  var editDescription by remember { mutableStateOf("") }
  var subjectDescription by remember { mutableStateOf("") }
@@ -169,7 +170,7 @@ fun AuraStudioApp() {
   if (granted && bitmap != null) {
    try {
     generatedImageUri = V1MediaActions.saveGeneratedImage(context, bitmap)
-    saveStatus = "Saved to Pictures/Aura Studio."
+    saveStatus = "Saved to Pictures/Aurix.Photos."
    } catch (error: Exception) { saveStatus = error.message ?: "Could not save image." }
   } else saveStatus = "Storage permission was not granted; image was not saved."
  }
@@ -257,11 +258,9 @@ fun AuraStudioApp() {
     }
     AppTab.DISCOVER -> Column(Modifier.fillMaxSize().padding(padding).padding(horizontal=18.dp).verticalScroll(discoverScroll)) {
     Row(Modifier.fillMaxWidth().padding(top=14.dp,bottom=18.dp), verticalAlignment=Alignment.CenterVertically) {
-     Box(Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Color(0xFF9D73FF),Color(0xFFFF9D83)))), contentAlignment=Alignment.Center) {
-      Icon(Icons.Rounded.Camera, null, tint=Color.White, modifier=Modifier.size(27.dp))
-     }
+     androidx.compose.foundation.Image(painterResource(R.drawable.aurix_photos_logo), null, Modifier.size(44.dp))
      Spacer(Modifier.width(11.dp))
-     Column { Text("AURA STUDIO",fontSize=18.sp,fontWeight=FontWeight.Black,letterSpacing=1.4.sp); Text("AI PHOTO CREATION",fontSize=9.sp,color=Color(0xFFB9A9D1),letterSpacing=2.sp) }
+     Column { Text("AURIX.Photos",fontSize=18.sp,fontWeight=FontWeight.Black,letterSpacing=1.4.sp); Text("AI PHOTO CREATION",fontSize=9.sp,color=Color(0xFFB9A9D1),letterSpacing=2.sp) }
      Spacer(Modifier.weight(1f))
      IconButton(onClick={tab=AppTab.SETTINGS}) { Icon(Icons.Rounded.Tune,"Settings and device",tint=Color(0xFFCBB7F7)) }
     }
@@ -285,7 +284,7 @@ fun AuraStudioApp() {
      Button(onClick={gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.PhotoLibrary,null); Spacer(Modifier.width(7.dp)); Text("Gallery") }
      OutlinedButton(onClick={
       val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
-      val outputFile = File.createTempFile("aura_capture_", ".jpg", cameraDir)
+      val outputFile = File.createTempFile("aurix_capture_", ".jpg", cameraDir)
       val output = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile)
       pendingCameraUri = output
       camera.launch(output)
@@ -405,7 +404,7 @@ fun AuraStudioApp() {
         try {
          val uri=V1MediaActions.saveGeneratedImage(context,result)
          generatedImageUri=uri
-         saveStatus="Saved to Pictures/Aura Studio."
+         saveStatus="Saved to Pictures/Aurix.Photos."
          editStatus="Generated image saved. Original photo was not changed."
         } catch(e:Exception) { saveStatus=e.message ?: "Could not save image." }
        }
@@ -517,8 +516,8 @@ fun AuraStudioApp() {
     Spacer(Modifier.height(20.dp))
     HorizontalDivider(color = Color(0xFF494052))
     Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-     Text("AURA STUDIO", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, color = Color(0xFFC7A8FF))
-     Text("Founder — Aura Studio, Aurix.Studio, UPSSSC Maths Pathshala", fontSize = 12.sp, color = Color(0xFFF7F1FF), fontWeight = FontWeight.SemiBold)
+     Text("AURIX.Photos", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, color = Color(0xFFC7A8FF))
+     Text("Founder — Aurix.Photos, Aurix.Studio, UPSSSC Maths Pathshala", fontSize = 12.sp, color = Color(0xFFF7F1FF), fontWeight = FontWeight.SemiBold)
      Text("Prayagraj, Uttar Pradesh, India", fontSize = 10.sp, color = Color(0xFFB9B0C7))
      Text("© 2026 Anand Kaithwas. All rights reserved.", fontSize = 9.sp, color = Color(0xFF8F879A), modifier = Modifier.padding(top = 4.dp))
     }

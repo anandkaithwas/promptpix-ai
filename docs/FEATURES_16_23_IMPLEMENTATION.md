@@ -1,4 +1,4 @@
-# Aura Studio Features 16–23
+# Aurix.Photos Features 16–23
 
 ## 16. Local AI Generation
 - The app's generation coordinator now invokes the LocalImageGenerationEngine contract and displays only a real Bitmap returned by it.

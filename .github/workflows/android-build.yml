@@ -1,4 +1,4 @@
-name: Build Aura Studio APK with MNN
+name: Build Aurix.Photos APK with MNN
 
 # Manual only: android.yml already builds and tests every push, and the app
 # does not load the MNN library yet.
@@ -70,9 +70,9 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Upload Aura Studio Debug APK
+      - name: Upload Aurix.Photos Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: aura-studio-debug-apk
+          name: aurix-photos-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14

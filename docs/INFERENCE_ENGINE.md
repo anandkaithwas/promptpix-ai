@@ -1,8 +1,8 @@
-# Aura Studio inference engine prototype
+# Aurix.Photos inference engine prototype
 
 ## Selected runtime
 
-The first runtime candidate is **Alibaba MNN Diffusion** (Apache-2.0), built for Android ARM64. Its upstream Android build script uses Android native API 21, so the native library's API floor is compatible with Aura Studio's API 26 application floor. This must still be verified on an API 26 device.
+The first runtime candidate is **Alibaba MNN Diffusion** (Apache-2.0), built for Android ARM64. Its upstream Android build script uses Android native API 21, so the native library's API floor is compatible with Aurix.Photos's API 26 application floor. This must still be verified on an API 26 device.
 
 Upstream references:
 - https://github.com/alibaba/MNN
@@ -11,7 +11,7 @@ Upstream references:
 
 ## Balanced profile
 
-MNN documents diffusion memory modes as 0=low-memory, 1=speed-first, and 2=balanced. Aura Studio will start with mode 2, but will benchmark mode 0 as a fallback on devices with low available memory.
+MNN documents diffusion memory modes as 0=low-memory, 1=speed-first, and 2=balanced. Aurix.Photos will start with mode 2, but will benchmark mode 0 as a fallback on devices with low available memory.
 
 Initial test matrix:
 - Input photo: 288x512 preprocessing output from the OPPO F27 Pro+ benchmark.
@@ -47,7 +47,7 @@ Upstream reference: https://github.com/alibaba/MNN/blob/master/transformers/diff
 
 ### Remaining integration work (not yet complete)
 
-The current Aura Studio MNN workflow builds native MNN libraries but does not yet build and package an Aura-specific JNI bridge that exposes SanaSession to Kotlin. The documented upstream Android app contains a Sana JNI/session implementation that can guide this integration, but it must be adapted, built against the exact MNN revision, and packaged as an optional arm64 runtime module. Model weights are not yet selected or downloadable; do not enable 16B in the UI until the model licence, artifact URLs, exact sizes, SHA-256 hashes and device memory requirements are verified.
+The current Aurix.Photos MNN workflow builds native MNN libraries but does not yet build and package an Aurix.Photos-specific JNI bridge that exposes SanaSession to Kotlin. The documented upstream Android app contains a Sana JNI/session implementation that can guide this integration, but it must be adapted, built against the exact MNN revision, and packaged as an optional arm64 runtime module. Model weights are not yet selected or downloadable; do not enable 16B in the UI until the model licence, artifact URLs, exact sizes, SHA-256 hashes and device memory requirements are verified.
 
 Sana's Qwen3-0.6B + DiT stack may exceed the practical memory budget of a 3 GB-class device. It is an experimental optional engine, not a default OPPO F27 Pro+ capability. Start at 512x512 only after a measured memory preflight; if the device cannot sustain it, report unsupported rather than falling back to fake output.
 
