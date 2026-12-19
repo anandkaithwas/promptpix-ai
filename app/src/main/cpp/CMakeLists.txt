@@ -27,6 +27,13 @@ FetchContent_Declare(sdcpp
     GIT_SUBMODULES ggml)
 FetchContent_MakeAvailable(sdcpp)
 
+# The engine's optional FFmpeg helper (video files) starts other programs, which needs Android 9+.
+# Photos never use it, so a stub replaces it and Android 8 stays supported.
+get_target_property(SDCPP_SOURCES stable-diffusion SOURCES)
+list(FILTER SDCPP_SOURCES EXCLUDE REGEX "/ffmpeg_process\\.cpp$")
+list(APPEND SDCPP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg_stub.cpp")
+set_target_properties(stable-diffusion PROPERTIES SOURCES "${SDCPP_SOURCES}")
+
 if(AURIX_SMOKE_TEST)
     add_executable(aurix_smoke diffusion.cpp smoke_test.cpp)
     target_link_libraries(aurix_smoke PRIVATE stable-diffusion)
