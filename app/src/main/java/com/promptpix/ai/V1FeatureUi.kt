@@ -15,9 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -51,7 +53,7 @@ fun V1CreativeControls(
                 Text("Wild", fontSize = 10.sp, color = Color.LightGray)
             }
             Text("Engine denoising target: %.2f".format(CreativeSelection(emptyList(), intensity.toInt()).normalizedDenoisingStrength()), fontSize = 10.sp, color = Color.LightGray)
-            Text("This value is prepared for the generation engine; no image is changed until inference is connected.", fontSize = 10.sp, color = Color(0xFFFFD18A))
+            Text("Lower keeps more of your photo. Higher follows the style more, and faces may change.", fontSize = 10.sp, color = Color(0xFFFFD18A))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     val plan = V1PromptInterpreter.interpret(customPrompt, styles)
@@ -82,9 +84,14 @@ fun BeforeAfterCompare(
     BoxWithConstraints(modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(18.dp))) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         Image(original.asImageBitmap(), contentDescription = "Original photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxHeight().fillMaxWidth(reveal).clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))) {
-            Image(generated.asImageBitmap(), contentDescription = "Generated photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
+        // Drawn at full size and clipped, so moving the divider reveals the result instead of rescaling it.
+        Image(
+            generated.asImageBitmap(), contentDescription = "Generated photo",
+            modifier = Modifier.fillMaxSize().drawWithContent {
+                clipRect(right = size.width * reveal) { this@drawWithContent.drawContent() }
+            },
+            contentScale = ContentScale.Crop
+        )
         Box(Modifier.offset(x = (maxWidth * reveal) - 1.dp).fillMaxHeight().width(2.dp).background(Color.White))
         Box(Modifier.align(Alignment.BottomStart).padding(10.dp).background(Color.Black.copy(alpha=.65f), RoundedCornerShape(6.dp)).padding(6.dp)) { Text("AI RESULT", color=Color.White, fontSize=9.sp) }
         Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).background(Color.Black.copy(alpha=.65f), RoundedCornerShape(6.dp)).padding(6.dp)) { Text("ORIGINAL", color=Color.White, fontSize=9.sp) }
@@ -144,13 +151,18 @@ fun HardwareSetupCard(plan: HardwareExecutionPlan, modifier: Modifier = Modifier
 
 
 @Composable
-fun ModelDownloadReadinessCard(modifier: Modifier = Modifier) {
+fun AiModelCard(installed: Boolean, busy: Boolean, onRemove: () -> Unit, modifier: Modifier = Modifier) {
     Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF211D2C)), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("OPTIONAL AI MODEL DOWNLOAD", color = Color(0xFFC7A8FF), fontSize = 11.sp)
-            Text("No model is currently offered for installation.", style = MaterialTheme.typography.titleSmall)
-            Text("Downloads will remain disabled until an exact artifact URL, byte size, SHA-256 checksum, licence and verified tensor/runtime contract are published. Models are never downloaded automatically.", fontSize = 11.sp, color = Color.LightGray)
-            Text("When enabled, installation will require your explicit choice and unmetered Wi-Fi, and files will stay in app-private storage.", fontSize = 10.sp, color = Color(0xFFFFD18A))
+            Text("ON-DEVICE AI MODEL", color = Color(0xFFC7A8FF), fontSize = 11.sp)
+            Text(if (installed) "Installed" else "Not installed", style = MaterialTheme.typography.titleSmall)
+            Text(DiffusionModel.DISCLOSURE, fontSize = 11.sp, color = Color.LightGray)
+            Text(
+                if (installed) "Stored privately on this phone (${DiffusionModel.SIZE_TEXT})."
+                else "Tap any style on Discover to be asked about downloading it (${DiffusionModel.SIZE_TEXT}, Wi-Fi only).",
+                fontSize = 10.sp, color = Color(0xFFFFD18A)
+            )
+            if (installed) OutlinedButton(onClick = onRemove, enabled = !busy) { Text("Remove model") }
         }
     }
 }

@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.os.Build
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -43,7 +44,12 @@ import coil.compose.AsyncImage
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class Effect(val id: String, val title: String, val category: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val colors: List<Color>, val sample: String, val command: String, val instruction: String)
 private fun iconForCategory(category: String): androidx.compose.ui.graphics.vector.ImageVector = when {
@@ -174,7 +180,14 @@ fun AurixPhotosApp() {
    } catch (error: Exception) { saveStatus = error.message ?: "Could not save image." }
   } else saveStatus = "Storage permission was not granted; image was not saved."
  }
- val generationCoordinator = remember { V1GenerationCoordinator(UnconfiguredLocalImageGenerationEngine(), UnconfiguredSuperResolutionEngine()) }
+ val modelStore = remember { LeanModelPackStore(context) }
+ var modelInstalled by remember { mutableStateOf(DiffusionModel.isInstalled(modelStore)) }
+ var askForModel by remember { mutableStateOf(false) }
+ // A style was tapped before choosing a photo; generate as soon as one arrives.
+ var generateWhenPhotoReady by rememberSaveable { mutableStateOf(false) }
+ var generationJob by remember { mutableStateOf<Job?>(null) }
+ val busy = generationState is GenerationUiState.Preparing || generationState is GenerationUiState.Running
+ val generationCoordinator = remember { V1GenerationCoordinator(LocalDiffusionEngine(context.applicationContext, modelStore), UnconfiguredSuperResolutionEngine()) }
  var editStatus by remember { mutableStateOf("Choose a photo, then describe the change you want.") }
  var selectedCategory by remember { mutableStateOf("All") }
  var selectedStyleIds = remember { mutableStateListOf<String>() }
@@ -196,8 +209,12 @@ fun AurixPhotosApp() {
    photoUri = uri
    cameraBitmap = null
    generatedImageUri = null
+   generatedBitmap = null; variantBitmaps = emptyList(); originalCompareBitmap = null
    editStatus = "Photo selected. Your original remains unchanged."
-  } else if (photoUri == null) editStatus = "No photo selected."
+  } else {
+   generateWhenPhotoReady = false
+   if (photoUri == null) editStatus = "No photo selected."
+  }
  }
  val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
   val capturedUri = pendingCameraUri
@@ -206,6 +223,7 @@ fun AurixPhotosApp() {
    photoUri = capturedUri
    cameraBitmap = null
    generatedImageUri = null
+   generatedBitmap = null; variantBitmaps = emptyList(); originalCompareBitmap = null
    editStatus = "Full-resolution photo captured. Your original is preserved."
   } else {
    capturedUri?.let { context.contentResolver.delete(it, null, null) }
@@ -229,6 +247,91 @@ fun AurixPhotosApp() {
    editStatus = error.message ?: "This style cannot be selected."
   }
  }
+ // Runs one engine task at a time and returns the screen to idle if it is cancelled.
+ fun launchGeneration(block: suspend () -> Unit) {
+  if (generationJob?.isActive == true) return
+  generationJob = generationScope.launch {
+   try { block() } finally {
+    if (!isActive) { generationState = GenerationUiState.Idle; editStatus = "Cancelled. Your original photo is unchanged." }
+   }
+  }
+ }
+ fun generate() {
+  val source = photoUri
+  if (source == null) {
+   editStatus = "Select a photo from Gallery or Camera before generating."
+   return
+  }
+  val styles = MultiStyleSelection.resolve(selectedStyleIds, effects)
+  val instruction = if (editDescription.isBlank() && styles.isNotEmpty()) "" else when (val validation = CustomInstructionPolicy.validate(editDescription)) {
+   is InstructionValidation.Invalid -> { editStatus = validation.reason; return }
+   is InstructionValidation.Valid -> validation.value
+  }
+  NativeDiffusion.unsupportedReason?.let { editStatus = it; return }
+  if (!modelInstalled) { askForModel = true; return }
+  val request = GenerationRequest(
+   source = source,
+   prompt = V1PromptInterpreter.interpret(instruction, styles),
+   selectedStyleIds = styles.map { it.id },
+   intensity = generationIntensity,
+   seed = kotlin.random.Random.nextLong(0, Int.MAX_VALUE.toLong()),
+   requestedWidth = 512,
+   requestedHeight = 512,
+   diffusionPrompt = DiffusionPrompt.build(instruction, subjectDescription, styles)
+  )
+  generatedImageUri = null; saveStatus = null
+  generatedBitmap = null; variantBitmaps = emptyList(); originalCompareBitmap = null
+  lastGenerationRequest = request
+  val label = styles.joinToString(" + ") { it.title }.ifEmpty { "your edit" }
+  editStatus = "Creating $label. This can take a few minutes; keep the app open."
+  launchGeneration {
+   generationState = GenerationUiState.Preparing()
+   generationState = generationCoordinator.generate(request) { generationState = it }
+   editStatus = when (val state = generationState) {
+    is GenerationUiState.Success -> {
+     generatedBitmap = state.result.image
+     "$label is ready. Your original photo remains unchanged."
+    }
+    is GenerationUiState.Failed -> state.message
+    else -> "Generation stopped."
+   }
+  }
+ }
+ fun downloadModelThenGenerate() {
+  editStatus = "Downloading the AI model. Keep the app open; an interrupted download continues next time."
+  launchGeneration {
+   generationState = GenerationUiState.Running(null, "Downloading AI model")
+   try {
+    DiffusionModel.install(modelStore) { generationState = GenerationUiState.Running(it, if (it < 1f) "Downloading AI model" else "Checking the download") }
+    modelInstalled = true
+    editStatus = "AI model installed."
+   } catch (cancelled: CancellationException) { throw cancelled
+   } catch (error: Exception) { editStatus = error.message ?: "The model could not be downloaded." }
+   generationState = GenerationUiState.Idle
+  }
+  val download = generationJob
+  generationScope.launch { download?.join(); if (modelInstalled && photoUri != null) generate() }
+ }
+ val openGallery = { gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+ // One tap on a style creates it on the current photo.
+ val generateStyle: (Effect) -> Unit = { effect ->
+  if (busy) editStatus = "Still working. Cancel first to try another style."
+  else {
+   selectedStyleIds.clear(); selectedStyleIds.add(effect.id)
+   tab = AppTab.DISCOVER
+   generationScope.launch { discoverScroll.animateScrollTo(0) }
+   if (photoUri == null) {
+    generateWhenPhotoReady = true
+    editStatus = "Choose a photo to apply ${effect.title}."
+    openGallery()
+   } else generate()
+  }
+ }
+ LaunchedEffect(photoUri, generateWhenPhotoReady) {
+  if (generateWhenPhotoReady && photoUri != null) { generateWhenPhotoReady = false; generate() }
+ }
+ val view = LocalView.current
+ DisposableEffect(busy) { view.keepScreenOn = busy; onDispose { view.keepScreenOn = false } }
  val toggleSaved: (Effect) -> Unit = { effect ->
   savedStyleIds = SavedStyles.toggle(savedStyleIds, effect.id)
   SavedStyles.store(context, savedStyleIds)
@@ -238,6 +341,13 @@ fun AurixPhotosApp() {
   primary = Color(0xFFC7A8FF), secondary = Color(0xFFFFB77D),
   background = ink, surface = Color(0xFF241F32), onSurface = Color(0xFFF7F1FF)
  )) {
+  if (askForModel) AlertDialog(
+   onDismissRequest = { askForModel = false },
+   title = { Text("Download the AI model?") },
+   text = { Text("Creating images needs a one-time ${DiffusionModel.SIZE_TEXT} download over Wi-Fi.\n\n${DiffusionModel.DISCLOSURE}") },
+   confirmButton = { TextButton(onClick = { askForModel = false; downloadModelThenGenerate() }) { Text("Accept and download") } },
+   dismissButton = { TextButton(onClick = { askForModel = false; editStatus = "The AI model is needed to create images." }) { Text("Not now") } }
+  )
   Scaffold(containerColor = ink, bottomBar = {
    NavigationBar(containerColor = Color(0xFF211B2D)) {
     NavigationBarItem(selected=tab==AppTab.DISCOVER,onClick={tab=AppTab.DISCOVER},icon={Icon(Icons.Rounded.AutoAwesome,null)},label={Text("Discover")})
@@ -246,13 +356,13 @@ fun AurixPhotosApp() {
    }
   }) { padding ->
    when (tab) {
-    AppTab.SAVED -> SavedStylesScreen(effects, selectedStyleIds, savedStyleIds, editStatus, toggleSelected, toggleSaved, { tab = AppTab.DISCOVER }, Modifier.padding(padding))
+    AppTab.SAVED -> SavedStylesScreen(effects, selectedStyleIds, savedStyleIds, editStatus, generateStyle, toggleSelected, toggleSaved, { tab = AppTab.DISCOVER }, Modifier.padding(padding))
     AppTab.MY_EDITS -> MyEditsScreen({ tab = AppTab.DISCOVER }, Modifier.padding(padding))
     AppTab.SETTINGS -> SettingsScreen(Modifier.padding(padding)) {
      DeviceReadinessCard(context, photoUri, cameraBitmap)
      Column(Modifier.padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       HardwareSetupCard(hardwarePlan)
-      ModelDownloadReadinessCard()
+      AiModelCard(modelInstalled, busy, onRemove = { DiffusionModel.remove(modelStore); modelInstalled = DiffusionModel.isInstalled(modelStore) })
       V1FeatureStatusPanel()
      }
     }
@@ -281,14 +391,14 @@ fun AurixPhotosApp() {
      if(photoUri==null && cameraBitmap==null) Text(selectedEffect.sample,Modifier.align(Alignment.BottomEnd).padding(14.dp),color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold)
     }
     Row(Modifier.fillMaxWidth().padding(top=11.dp,bottom=17.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-     Button(onClick={gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.PhotoLibrary,null); Spacer(Modifier.width(7.dp)); Text("Gallery") }
+     Button(onClick={openGallery()},enabled=!busy,modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.PhotoLibrary,null); Spacer(Modifier.width(7.dp)); Text("Gallery") }
      OutlinedButton(onClick={
       val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
       val outputFile = File.createTempFile("aurix_capture_", ".jpg", cameraDir)
       val output = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile)
       pendingCameraUri = output
       camera.launch(output)
-     },modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.CameraAlt,null); Spacer(Modifier.width(7.dp)); Text("Camera") }
+     },enabled=!busy,modifier=Modifier.weight(1f),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.CameraAlt,null); Spacer(Modifier.width(7.dp)); Text("Camera") }
     }
     if (showPhotoPreview && (photoUri != null || cameraBitmap != null)) {
      Dialog(onDismissRequest = { showPhotoPreview = false }) {
@@ -337,59 +447,21 @@ fun AurixPhotosApp() {
      shape=RoundedCornerShape(16.dp)
     )
     Button(
-     onClick={
-      val source = photoUri
-      if (source == null) {
-       editStatus = "Select a photo from Gallery or Camera before generating."
-      } else {
-       val instruction = if (editDescription.isBlank() && selectedStyles.isNotEmpty()) "" else when (val validation = CustomInstructionPolicy.validate(editDescription)) {
-        is InstructionValidation.Invalid -> {
-         editStatus = validation.reason
-         null
-        }
-        is InstructionValidation.Valid -> validation.value
-       }
-       if (instruction != null) {
-         val prompt = V1PromptInterpreter.interpret(instruction, selectedStyles)
-         val request = GenerationRequest(
-          source = source,
-          prompt = prompt,
-          selectedStyleIds = selectedStyles.map { it.id },
-          intensity = generationIntensity,
-          seed = kotlin.random.Random.nextLong(),
-          requestedWidth = 512,
-          requestedHeight = 512
-         )
-         generatedImageUri = null
-         generatedBitmap = null
-         variantBitmaps = emptyList()
-         lastGenerationRequest = request
-         editStatus = "Preparing local image generation…"
-         generationScope.launch {
-          generationState = GenerationUiState.Preparing()
-          generationState = generationCoordinator.generate(request) { generationState = it }
-          editStatus = when (val state = generationState) {
-           is GenerationUiState.Success -> {
-            generatedBitmap = state.result.image
-            "Generation complete. Your original photo remains unchanged."
-           }
-           is GenerationUiState.Failed -> state.message
-           else -> "Generation stopped."
-          }
-         }
-       }
-      }
-     },
-     enabled=photoUri!=null && (editDescription.isNotBlank() || selectedStyleIds.isNotEmpty()) && generationState !is GenerationUiState.Preparing && generationState !is GenerationUiState.Running,
+     onClick={ generate() },
+     enabled=photoUri!=null && (editDescription.isNotBlank() || selectedStyleIds.isNotEmpty()) && !busy,
      modifier=Modifier.fillMaxWidth().padding(top=7.dp,bottom=8.dp),
      shape=RoundedCornerShape(14.dp)
     ) { Icon(Icons.Rounded.AutoAwesome,null); Spacer(Modifier.width(8.dp)); Text("Generate") }
-    if (generationState is GenerationUiState.Running) {
-     val progress = (generationState as GenerationUiState.Running).progress
+    if (busy) {
+     val running = generationState as? GenerationUiState.Running
+     val progress = running?.progress
      if (progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
      else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+      Text((running?.message ?: (generationState as? GenerationUiState.Preparing)?.message ?: "Working…") + (progress?.let { " ${(it * 100).toInt()}%" } ?: ""), modifier=Modifier.weight(1f), fontSize=11.sp)
+      TextButton(onClick={ generationJob?.cancel(); editStatus="Cancelling…" }) { Text("Cancel") }
+     }
     }
-    if (generationState is GenerationUiState.Preparing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     Text(editStatus,fontSize=10.sp,color=Color(0xFFFFD18A),modifier=Modifier.padding(bottom=8.dp))
     generatedBitmap?.let { result ->
      Text("GENERATED RESULT", color=Color(0xFFC7A8FF), fontSize=11.sp, fontWeight=FontWeight.Bold)
@@ -419,27 +491,27 @@ fun AurixPhotosApp() {
     }
     if (generatedBitmap != null && photoUri != null) {
      Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-      OutlinedButton(onClick={ generationScope.launch {
+      OutlinedButton(onClick={ launchGeneration {
        generationState=GenerationUiState.Preparing("Creating another variation…")
        generationState=generationCoordinator.shuffle { generationState=it }
        if(generationState is GenerationUiState.Success) { generatedBitmap=(generationState as GenerationUiState.Success).result.image; editStatus="New variation generated with a different seed." }
        else if(generationState is GenerationUiState.Failed) editStatus=(generationState as GenerationUiState.Failed).message
-      } }, modifier=Modifier.weight(1f), enabled=lastGenerationRequest!=null && generationState !is GenerationUiState.Preparing && generationState !is GenerationUiState.Running) { Icon(Icons.Rounded.Refresh,null); Text("Try again") }
-      OutlinedButton(onClick={ val current=generatedBitmap; if(current!=null) generationScope.launch {
+      } }, modifier=Modifier.weight(1f), enabled=lastGenerationRequest!=null && !busy) { Icon(Icons.Rounded.Refresh,null); Text("Try again") }
+      OutlinedButton(onClick={ val current=generatedBitmap; if(current!=null) launchGeneration {
        generationState=GenerationUiState.Preparing("Enhancing resolution…")
        try { val enhanced=generationCoordinator.enhanceHd(current); generatedBitmap=enhanced; generationState=GenerationUiState.Success(GenerationResult(enhanced,lastGenerationRequest?.seed ?: 0L,enhanced.width,enhanced.height)); editStatus="HD enhancement completed." }
        catch(e:Exception) { editStatus=e.message ?: "HD enhancement unavailable." }
-      } }, modifier=Modifier.weight(1f), enabled=generatedBitmap!=null && generationState !is GenerationUiState.Preparing && generationState !is GenerationUiState.Running) { Icon(Icons.Rounded.AutoAwesome,null); Text("HD Enhance") }
+      } }, modifier=Modifier.weight(1f), enabled=generatedBitmap!=null && !busy) { Icon(Icons.Rounded.AutoAwesome,null); Text("HD Enhance") }
      }
-     OutlinedButton(onClick={ val request=lastGenerationRequest; if(request!=null) generationScope.launch {
+     OutlinedButton(onClick={ val request=lastGenerationRequest; if(request!=null) launchGeneration {
       try { generationState=GenerationUiState.Preparing("Generating four genuine variations…"); val results=generationCoordinator.generateVariants(request,4) { generationState=it }; variantBitmaps=results.map { it.image }; generatedBitmap=results.first().image; generationState=GenerationUiState.Success(results.first()); editStatus="Four variations generated." }
       catch(e:Exception) { generationState=GenerationUiState.Failed(e.message ?: "Multiple preview unavailable.",e is ModelNotConfiguredException); editStatus=e.message ?: "Multiple preview unavailable." }
-     } }, modifier=Modifier.fillMaxWidth(), enabled=lastGenerationRequest!=null && generationState !is GenerationUiState.Preparing && generationState !is GenerationUiState.Running) { Icon(Icons.Rounded.GridView,null); Text("Generate 2×2 variations") }
+     } }, modifier=Modifier.fillMaxWidth(), enabled=lastGenerationRequest!=null && !busy) { Icon(Icons.Rounded.GridView,null); Text("Generate 2×2 variations") }
      if(variantBitmaps.size==4) {
       Text("FOUR GENERATED VARIATIONS",fontSize=11.sp,color=Color(0xFFC7A8FF),fontWeight=FontWeight.Bold)
       Column(verticalArrangement=Arrangement.spacedBy(6.dp)) { variantBitmaps.chunked(2).forEach { row -> Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { row.forEach { bitmap -> androidx.compose.foundation.Image(bitmap.asImageBitmap(),"Generated variation",Modifier.weight(1f).height(130.dp),contentScale=ContentScale.Crop) } } } }
      }
-     OutlinedButton(onClick={ val uri=photoUri; if(uri!=null) generationScope.launch { try { originalCompareBitmap=V1ImageInput.decodeForInference(context,uri,1024) } catch(e:Exception) { editStatus=e.message ?: "Could not load original for comparison." } } },modifier=Modifier.fillMaxWidth()) { Text("Compare original and result") }
+     OutlinedButton(onClick={ val uri=photoUri; if(uri!=null) generationScope.launch { try { val result=generatedBitmap; if(result!=null) originalCompareBitmap=withContext(Dispatchers.IO) { V1ImageInput.cropTo(V1ImageInput.decodeForInference(context,uri,1024),result.width,result.height) } } catch(e:Exception) { editStatus=e.message ?: "Could not load original for comparison." } } },modifier=Modifier.fillMaxWidth()) { Text("Compare original and result") }
      if(originalCompareBitmap!=null && generatedBitmap!=null) BeforeAfterCompare(originalCompareBitmap!!,generatedBitmap!!)
     }
     Text("PHOTO CONTEXT & STYLE SUGGESTIONS", fontSize=11.sp, color=Color(0xFFC7A8FF), fontWeight=FontWeight.Bold, modifier=Modifier.padding(top=12.dp))
@@ -493,8 +565,8 @@ fun AurixPhotosApp() {
       }
      }
     }
-    Text("Tap any style to add it to your edit. Select more than one.",fontSize=11.sp,color=Color(0xFFB9B0C7),modifier=Modifier.padding(bottom=9.dp))
-    StyleGrid(shown, selectedStyleIds, savedStyleIds, toggleSelected, toggleSaved)
+    Text("Tap a style to create it on your photo. Press and hold to combine up to 4 styles, then tap Generate.",fontSize=11.sp,color=Color(0xFFB9B0C7),modifier=Modifier.padding(bottom=9.dp))
+    StyleGrid(shown, selectedStyleIds, savedStyleIds, generateStyle, toggleSelected, toggleSaved)
     Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
      OutlinedButton(
       onClick={

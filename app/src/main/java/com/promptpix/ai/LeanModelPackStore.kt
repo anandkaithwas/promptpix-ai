@@ -9,6 +9,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -27,9 +28,11 @@ data class LeanModelSpec(
     val expectedBytes: Long,
     val sha256: String,
     val licenceName: String,
-    val licenceUrl: String
+    val licenceUrl: String,
+    val fileName: String = "$id.tflite"
 ) {
     init {
+        require(fileName.matches(Regex("[A-Za-z0-9._-]{1,96}")) && !fileName.startsWith("."))
         require(id.matches(Regex("[a-z0-9_-]{1,64}")))
         require(downloadUrl.startsWith("https://")) { "Model downloads must use HTTPS." }
         require(expectedBytes > 0)
@@ -47,9 +50,10 @@ class LeanModelPackStore(context: Context) {
     private val modelDirectory = File(appContext.filesDir, "model-packs")
 
     fun installedModel(spec: LeanModelSpec): File? {
-        val target = File(modelDirectory, "${spec.id}.tflite")
+        val target = File(modelDirectory, spec.fileName)
         if (!target.isFile || target.length() != spec.expectedBytes) return null
-        return target.takeIf { sha256(it).equals(spec.sha256, ignoreCase = true) }
+        // install() only creates the target after its checksum passes, so large files are not re-hashed here.
+        return target
     }
 
     fun installedBytes(): Long = modelDirectory.listFiles()
@@ -59,7 +63,7 @@ class LeanModelPackStore(context: Context) {
     fun availableBytes(): Long = StatFs(appContext.filesDir.absolutePath).availableBytes
 
     fun remove(spec: LeanModelSpec): Boolean {
-        val target = File(modelDirectory, "${spec.id}.tflite")
+        val target = File(modelDirectory, spec.fileName)
         val partial = File(modelDirectory, "${spec.id}.download")
         val removedTarget = !target.exists() || target.delete()
         val removedPartial = !partial.exists() || partial.delete()
@@ -69,46 +73,63 @@ class LeanModelPackStore(context: Context) {
     /**
      * Explicit, single-model download. Wi-Fi/unmetered only; validates exact size
      * and SHA-256 before atomically making the model visible to inference.
+     * An interrupted download keeps its partial file and resumes next time.
      */
     suspend fun install(
         spec: LeanModelSpec,
         onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> }
     ): LeanModelInstallResult = withContext(Dispatchers.IO) {
-        requireUnmeteredNetwork()
-        require(availableBytes() >= spec.expectedBytes + MIN_FREE_SPACE_BYTES) {
-            "Not enough free storage. Keep at least 16 MB free beyond the model size."
-        }
         installedModel(spec)?.let {
             return@withContext LeanModelInstallResult(it, it.length(), spec.sha256.lowercase())
         }
-
+        requireUnmeteredNetwork()
         if (!modelDirectory.exists() && !modelDirectory.mkdirs()) {
             error("Could not create private model storage.")
         }
         val partial = File(modelDirectory, "${spec.id}.download")
-        val target = File(modelDirectory, "${spec.id}.tflite")
-        partial.delete()
+        val target = File(modelDirectory, spec.fileName)
+        if (partial.length() > spec.expectedBytes) partial.delete()
+        check(availableBytes() >= spec.expectedBytes - partial.length() + MIN_FREE_SPACE_BYTES) {
+            "Not enough free storage for ${spec.displayName}."
+        }
 
+        if (partial.length() < spec.expectedBytes) download(spec, partial, onProgress)
+        check(partial.length() == spec.expectedBytes) { "The download stopped early. Try again to continue it." }
+
+        val actualHash = sha256(partial) { currentCoroutineContext().ensureActive() }
+        if (!actualHash.equals(spec.sha256, ignoreCase = true)) {
+            partial.delete()
+            error("Model checksum mismatch. The downloaded file was rejected.")
+        }
+        if (target.exists() && !target.delete()) error("Could not replace the old model.")
+        check(partial.renameTo(target)) { "Could not finalise model installation." }
+        LeanModelInstallResult(target, target.length(), actualHash)
+    }
+
+    private suspend fun download(spec: LeanModelSpec, partial: File, onProgress: (Long, Long) -> Unit) {
+        val start = partial.length()
         val connection = (URL(spec.downloadUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
             instanceFollowRedirects = true
             requestMethod = "GET"
+            setRequestProperty("Accept-Encoding", "identity")
+            if (start > 0) setRequestProperty("Range", "bytes=$start-")
         }
         try {
             connection.connect()
-            check(connection.responseCode in 200..299) {
-                "Model download failed (HTTP ${connection.responseCode})."
-            }
-            val declaredLength = connection.contentLengthLong
-            check(declaredLength <= 0 || declaredLength == spec.expectedBytes) {
+            val code = connection.responseCode
+            check(code in 200..299) { "Model download failed (HTTP $code)." }
+            val resumed = start > 0 && code == HttpURLConnection.HTTP_PARTIAL
+            var written = if (resumed) start else 0L
+            val length = connection.contentLengthLong
+            check(length <= 0 || written + length == spec.expectedBytes) {
                 "Model size does not match the published manifest."
             }
-
-            var written = 0L
             connection.inputStream.use { input ->
-                partial.outputStream().buffered().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                FileOutputStream(partial, resumed).use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    var reported = 0L
                     while (true) {
                         currentCoroutineContext().ensureActive()
                         val count = input.read(buffer)
@@ -116,21 +137,13 @@ class LeanModelPackStore(context: Context) {
                         written += count
                         check(written <= spec.expectedBytes) { "Downloaded file exceeds expected size." }
                         output.write(buffer, 0, count)
-                        onProgress(written, spec.expectedBytes)
+                        if (written - reported >= 1024 * 1024 || written == spec.expectedBytes) {
+                            reported = written
+                            onProgress(written, spec.expectedBytes)
+                        }
                     }
                 }
             }
-            check(written == spec.expectedBytes) { "Downloaded model is incomplete." }
-            val actualHash = sha256(partial)
-            check(actualHash.equals(spec.sha256, ignoreCase = true)) {
-                "Model checksum mismatch. The downloaded file was rejected."
-            }
-            if (target.exists() && !target.delete()) error("Could not replace the old model.")
-            check(partial.renameTo(target)) { "Could not finalise model installation." }
-            LeanModelInstallResult(target, written, actualHash)
-        } catch (error: Throwable) {
-            partial.delete()
-            throw error
         } finally {
             connection.disconnect()
         }
@@ -152,11 +165,12 @@ class LeanModelPackStore(context: Context) {
         }
     }
 
-    private fun sha256(file: File): String {
+    private inline fun sha256(file: File, checkActive: () -> Unit): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
             while (true) {
+                checkActive()
                 val count = input.read(buffer)
                 if (count < 0) break
                 digest.update(buffer, 0, count)

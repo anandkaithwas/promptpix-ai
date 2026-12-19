@@ -1,8 +1,9 @@
 package com.promptpix.ai
 
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,12 +43,14 @@ object SavedStyles {
         if (styleId in ids) ids - styleId else ids + styleId
 }
 
-/** Two-column style grid shared by Discover and Saved. */
+/** Two-column style grid shared by Discover and Saved. Tap creates; press and hold combines. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StyleGrid(
     styles: List<Effect>,
     selectedIds: List<String>,
     savedIds: Set<String>,
+    onGenerate: (Effect) -> Unit,
     onToggleSelected: (Effect) -> Unit,
     onToggleSaved: (Effect) -> Unit
 ) {
@@ -59,7 +62,12 @@ fun StyleGrid(
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(17.dp))
                         .background(if (active) Color(0xFF493563) else Color(0xFF272132))
-                        .clickable { onToggleSelected(effect) }
+                        .combinedClickable(
+                            onClickLabel = "Create ${effect.title}",
+                            onLongClickLabel = "Combine with other styles",
+                            onLongClick = { onToggleSelected(effect) },
+                            onClick = { onGenerate(effect) }
+                        )
                         .padding(10.dp)
                 ) {
                     Box(Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(effect.colors))) {
@@ -106,6 +114,7 @@ fun SavedStylesScreen(
     selectedIds: List<String>,
     savedIds: Set<String>,
     status: String,
+    onGenerate: (Effect) -> Unit,
     onToggleSelected: (Effect) -> Unit,
     onToggleSaved: (Effect) -> Unit,
     onDiscover: () -> Unit,
@@ -115,16 +124,16 @@ fun SavedStylesScreen(
     if (saved.isEmpty()) {
         EmptyTab(Icons.Rounded.FavoriteBorder, "Tap the heart on any style to keep it here.", onDiscover)
     } else {
-        Text("Tap a style to add it to your edit.", fontSize = 11.sp, color = Color(0xFFB9B0C7))
+        Text("Tap a style to create it on your photo. Press and hold to combine.", fontSize = 11.sp, color = Color(0xFFB9B0C7))
         Text(status, Modifier.padding(top = 4.dp, bottom = 10.dp), fontSize = 11.sp, color = Color(0xFFFFD18A))
-        StyleGrid(saved, selectedIds, savedIds, onToggleSelected, onToggleSaved)
+        StyleGrid(saved, selectedIds, savedIds, onGenerate, onToggleSelected, onToggleSaved)
     }
 }
 
 /** Edit history is a roadmap item, so this says plainly that nothing is stored yet. */
 @Composable
 fun MyEditsScreen(onDiscover: () -> Unit, modifier: Modifier = Modifier) = TabScreen("My edits", modifier) {
-    EmptyTab(Icons.Rounded.Collections, "No edits yet. AI generation is not connected in this version.", onDiscover)
+    EmptyTab(Icons.Rounded.Collections, "Edit history is not available yet. Save results from Discover to keep them in your gallery.", onDiscover)
 }
 
 @Composable

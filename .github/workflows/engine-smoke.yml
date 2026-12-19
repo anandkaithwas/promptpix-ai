@@ -1,0 +1,51 @@
+name: Image engine smoke test
+
+# Runs the app's generation code with the real model on a real photo.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, feature/high-feasibility-aura-tools ]
+    paths: [ "app/src/main/cpp/**", ".github/workflows/engine-smoke.yml" ]
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the engine
+        run: |
+          cmake -S app/src/main/cpp -B build -DAURIX_SMOKE_TEST=ON
+          cmake --build build --target aurix_smoke -j"$(nproc)"
+      - name: Download and verify the model
+        run: |
+          mkdir -p models && cd models
+          curl -fL --retry 3 -o model.gguf https://huggingface.co/mpastusiak/sd-1.5-lcm-merged-gguf/resolve/main/sd-1.5-lcm-merged-q8_0.gguf
+          curl -fL --retry 3 -o taesd.safetensors https://huggingface.co/madebyollin/taesd/resolve/main/diffusion_pytorch_model.safetensors
+          echo "84dcd46827cf0d82efe6a440e635603c2482da47adcca8ebf563e33f0c7d524f  model.gguf" | sha256sum -c
+          echo "db169d69145ec4ff064e49d99c95fa05d3eb04ee453de35824a6d0f325513549  taesd.safetensors" | sha256sum -c
+      - name: Generate from a photo
+        run: |
+          pip install -q scikit-image pooch
+          mkdir -p out
+          python3 - <<'PY'
+          from skimage import data
+          from PIL import Image
+          im = Image.fromarray(data.chelsea()).convert("RGB")
+          w, h = im.size
+          s = h * 4 // 3
+          im = im.crop(((w - s) // 2, 0, (w + s) // 2, h)).resize((512, 384), Image.LANCZOS)
+          im.save("out/source.png")
+          open("in.rgb", "wb").write(im.tobytes())
+          PY
+          run() {
+            /usr/bin/time -v "$(find build -type f -name aurix_smoke)" models/model.gguf models/taesd.safetensors in.rgb 512 384 "$1" "$2.rgb" "$3" 2> "$2.log" || { cat "$2.log"; exit 1; }
+            grep -E 'Elapsed|Maximum resident' "$2.log"
+            python3 -c "import sys; from PIL import Image; Image.frombytes('RGB', (512, 384), open('$2.rgb','rb').read()).save('out/$2.png')"
+          }
+          run 0.525 watercolour "watercolour painting, a cat, soft washes, paper texture, highly detailed"
+          run 0.525 cyberpunk "cyberpunk style, a cat, neon lights, highly detailed"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-smoke-images
+          path: out/*.png

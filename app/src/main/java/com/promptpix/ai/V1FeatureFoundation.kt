@@ -173,7 +173,9 @@ data class GenerationRequest(
     val intensity: Int,
     val seed: Long,
     val requestedWidth: Int,
-    val requestedHeight: Int
+    val requestedHeight: Int,
+    /** Short description-style prompt for the image model; see [DiffusionPrompt]. */
+    val diffusionPrompt: String = prompt.userRequest
 ) {
     val denoisingStrength: Float
         get() = CreativeSelection(selectedStyleIds, intensity).normalizedDenoisingStrength()

@@ -1,6 +1,8 @@
 package com.promptpix.ai
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 
@@ -116,16 +118,49 @@ object V1ImageInput {
         val decoded = context.contentResolver.openInputStream(uri)?.use {
             android.graphics.BitmapFactory.decodeStream(it, null, options)
         } ?: throw IllegalArgumentException("Photo decoding failed.")
-        val longest = maxOf(decoded.width, decoded.height)
-        if (longest <= maxEdge) return decoded
+        val upright = applyOrientation(context, uri, decoded)
+        val longest = maxOf(upright.width, upright.height)
+        if (longest <= maxEdge) return upright
         val scale = maxEdge.toFloat() / longest
         val resized = Bitmap.createScaledBitmap(
-            decoded,
-            (decoded.width * scale).toInt().coerceAtLeast(1),
-            (decoded.height * scale).toInt().coerceAtLeast(1),
+            upright,
+            (upright.width * scale).toInt().coerceAtLeast(1),
+            (upright.height * scale).toInt().coerceAtLeast(1),
             true
         )
-        if (resized !== decoded) decoded.recycle()
+        if (resized !== upright) upright.recycle()
         return resized
+    }
+
+    /** Cameras often store photos sideways and record the rotation in EXIF, which BitmapFactory ignores. */
+    private fun applyOrientation(context: android.content.Context, uri: Uri, bitmap: Bitmap): Bitmap {
+        val orientation = try {
+            context.contentResolver.openInputStream(uri)?.use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            }
+        } catch (_: java.io.IOException) { null }
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            else -> return bitmap
+        }
+        val upright = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        if (upright !== bitmap) bitmap.recycle()
+        return upright
+    }
+
+    /** Centre-crops and scales to exactly the size the model runs at. */
+    fun cropTo(bitmap: Bitmap, width: Int, height: Int): Bitmap {
+        val scale = maxOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+        val cropWidth = (width / scale).toInt().coerceIn(1, bitmap.width)
+        val cropHeight = (height / scale).toInt().coerceIn(1, bitmap.height)
+        val cropped = Bitmap.createBitmap(bitmap, (bitmap.width - cropWidth) / 2, (bitmap.height - cropHeight) / 2, cropWidth, cropHeight)
+        return Bitmap.createScaledBitmap(cropped, width, height, true)
     }
 }
